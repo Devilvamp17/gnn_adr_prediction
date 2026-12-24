@@ -1,0 +1,35 @@
+# The clinically meaningful setting: every edge of the held-out drugs is
+# removed from the graph, so the model has to work from molecular structure.
+seed: 0
+device: cpu
+out_dir: runs
+run_name: cold_start
+
+data:
+  root: data
+  min_side_effect_degree: 5
+  min_drug_degree: 5
+
+features:
+  drug: fingerprint
+  fingerprint_bits: 1024
+  fingerprint_radius: 2
+
+split:
+  strategy: cold_start_drug
+  val_fraction: 0.1
+  test_fraction: 0.1
+  negatives: frequency_matched
+  eval_negatives_per_positive: 10
+
+model:
+  name: hetero_gat
+  hidden_channels: 64
+  num_layers: 2
+  dropout: 0.5
+
+train:
+  epochs: 300
+  lr: 0.001
+  patience: 20
+  monitor: auprc

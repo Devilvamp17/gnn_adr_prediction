@@ -1,0 +1,37 @@
+# Reproduces the setup of the original notebooks as closely as the package
+# allows: random node features, 8% of drugs, uniform negatives. Kept so the
+# paper can report what the published number was measuring. It still uses the
+# leak-free split, so it will not reproduce the 0.99 AUC.
+seed: 0
+device: cpu
+out_dir: runs
+run_name: notebook_baseline
+
+data:
+  root: data
+  drug_sample_fraction: 0.08
+  min_side_effect_degree: 1
+  min_drug_degree: 1
+
+features:
+  drug: random
+  embedding_dim: 64
+
+split:
+  strategy: random_edge
+  val_fraction: 0.1
+  test_fraction: 0.1
+  negatives: uniform
+  eval_negatives_per_positive: 1
+
+model:
+  name: hetero_gat
+  hidden_channels: 64
+  num_layers: 2
+  dropout: 0.5
+
+train:
+  epochs: 300
+  lr: 0.001
+  patience: 20
+  monitor: auprc

@@ -1,0 +1,36 @@
+# All drugs, random (learned) node features, leak-free split, frequency-matched
+# negatives. This is the honest version of the published number: the same model
+# and the same features as the notebooks, evaluated properly.
+seed: 0
+device: cpu
+out_dir: runs
+run_name: full_random_features
+
+data:
+  root: data
+  drug_sample_fraction: 1.0
+  min_side_effect_degree: 5
+  min_drug_degree: 5
+
+features:
+  drug: random
+  embedding_dim: 64
+
+split:
+  strategy: random_edge
+  val_fraction: 0.1
+  test_fraction: 0.1
+  negatives: frequency_matched
+  eval_negatives_per_positive: 1
+
+model:
+  name: hetero_gat
+  hidden_channels: 64
+  num_layers: 2
+  dropout: 0.5
+
+train:
+  epochs: 150
+  lr: 0.001
+  patience: 20
+  monitor: auprc
