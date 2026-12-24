@@ -69,6 +69,9 @@ class ModelConfig:
     num_layers: int = 2
     heads: int = 1
     dropout: float = 0.5
+    #: Skip connection around each convolution. Off reproduces the original
+    #: notebook's architecture, which discarded each node's own embedding.
+    residual: bool = True
 
 
 @dataclass

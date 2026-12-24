@@ -44,44 +44,63 @@ synonyms (CAS numbers first, then exact names). Until it has been run,
 `build_graph` prints a warning and the two CTD relations are empty, which is an
 honest description of what the original model was working with.
 
-## The honest number
+## The honest numbers
 
-Same model, same random features, all 638 drugs with at least 5 side effects,
-leak-free random edge split, 1 negative per positive, early stopping on
-validation AUPRC (`configs/full_random_features.yaml`).
+All 638 drugs with at least 5 side effects, leak-free random-edge split,
+frequency-matched negatives that keep the drug of the positive they stand
+against, early stopping on validation AUPRC.
 
-Two negative-sampling protocols are reported, because the choice moves the
-number more than the model does. *Pooled* negatives are drawn over all
-(drug, side effect) pairs with the popularity distribution matched. *Per drug*
-negatives keep the drug of the positive they stand against, which is the only
-way per-drug ranking metrics mean anything and the only protocol that works
-under the cold-start split, where a held-out drug never appears in the training
-edges a pooled sampler draws from.
+With 1 negative per positive (`configs/full_random_features.yaml`):
 
-| | AUC | AUPRC | MRR | Recall@5 | Recall@10 |
-|---|---|---|---|---|---|
-| Hetero GAT, random features, pooled negatives | 0.598 | 0.656 | 0.122 | 0.219 | 0.414 |
-| Hetero GAT, random features, per-drug negatives | 0.511 | 0.517 | 0.147 | 0.273 | 0.513 |
-| Frequency-only control, per-drug negatives | 0.533 | 0.533 | 0.163 | 0.313 | 0.535 |
-| Original notebook (leaky, uniform negatives) | 0.991 | 0.986 | - | - | - |
+| | AUC | AUPRC | MRR | Recall@10 |
+|---|---|---|---|---|
+| Hetero GAT, random features | 0.511 | 0.517 | 0.147 | 0.513 |
+| Frequency-only control | 0.533 | 0.533 | 0.163 | 0.535 |
 
-Three things to take from this. The 0.99 was leakage and easy negatives. Under
-the honest protocol the model with the original features sits at chance and
-*below* the popularity control on every metric, so the published result
-contained no drug-specific signal at all. And the training curve does not
-explain this away: with patience raised to 60 epochs the best validation AUPRC
-is identical, so the model has converged, not been cut short.
+With 10 negatives per positive, all four relations connected and Morgan
+fingerprints (`configs/base.yaml`, and `python -m adr.baselines` for the two
+baselines):
 
-That is the gap the rest of the project has to close: real molecular features,
-the drug-disease and drug-gene relations actually connected, and a patient layer
-that conditions the prediction. It is also the paper's opening argument, since
-the same three mistakes are common in published drug-side-effect link
-prediction.
+| | AUC | AUPRC | MRR | Recall@10 |
+|---|---|---|---|---|
+| Frequency-only control | 0.551 | 0.112 | 0.035 | 0.093 |
+| Hetero GAT as the notebooks had it | 0.551 | 0.101 | 0.030 | 0.081 |
+| Hetero GAT + skip connections, lr 1e-3, 300 epochs | 0.592 | 0.112 | 0.050 | 0.128 |
+| Hetero GAT + skip connections, lr 1e-2, 400 epochs | 0.645 | 0.125 | 0.078 | 0.181 |
+| **Matrix factorisation, 64 dims, 200 epochs** | **0.741** | **0.342** | **0.158** | **0.283** |
+| Original notebook (leaky, uniform negatives) | 0.991 | 0.986 | - | - |
+
+What this says, in order of importance.
+
+**There is real drug-specific signal in this dataset.** Matrix factorisation
+reaches AUC 0.741 and AUPRC 0.342, three times the popularity control's AUPRC.
+So the problem with the original result was never that the task is impossible.
+
+**The graph model was the weak part, not the data.** As written in the
+notebooks it scored at the popularity control. Two architecture mistakes explain
+most of that. The convolutions are built with `add_self_loops=False` and had no
+skip connection, so each layer threw away a node's own embedding and
+represented a drug purely by its neighbours; and a ReLU after the final layer
+zeroed every negative coordinate before the predictor saw it. With a skip
+connection and no final activation the model climbs to 0.645, and it was still
+improving when the epoch cap stopped it.
+
+**It is still behind matrix factorisation**, which is the honest state of the
+project. On this CPU an epoch costs about 1.2 seconds, so 400 epochs is 8
+minutes and longer schedules are impractical here; the next runs belong on a
+GPU. Until a graph model beats 0.741 on this split, the heterogeneous graph has
+not earned its place in the paper.
 
 ## Reproducing the table
 
 ```bash
 python -m adr.data.download --root data
+python -m adr.scripts.map_chemicals --root data        # STITCH <-> MeSH, local join
+python -m adr.scripts.fetch_structures --root data     # molecules, from EBI UniChem
+
 python -m adr.cli train --config configs/full_random_features.yaml
+python -m adr.cli train --config configs/base.yaml --set model.dropout=0.2 \
+    --set train.lr=0.01 --set train.epochs=400 --set train.patience=60
+python -m adr.baselines --config configs/base.yaml
 python -m adr.scripts.leakage_demo --real --config configs/full_random_features.yaml
 ```

@@ -11,9 +11,12 @@ negatives rather than a result. The code is being rebuilt as a reproducible
 package with an evaluation protocol that survives review.
 
 Read [`docs/evaluation.md`](docs/evaluation.md) first: it records what the old
-number measured and what the same model scores honestly (AUC 0.598 against a
-0.531 popularity control). [`docs/data.md`](docs/data.md) records where the data
-comes from and which hosts are currently reachable.
+number measured, what the same model scores honestly, and where the project
+stands now. The short version is that matrix factorisation reaches AUC 0.741 on
+a leak-free split, the heterogeneous GNN is at 0.645 after two architecture
+fixes, and the popularity control is at 0.551, so there is real signal and the
+graph model has not yet earned its place. [`docs/data.md`](docs/data.md) records
+where the data comes from and which hosts are reachable.
 
 ## Install
 
@@ -26,13 +29,13 @@ pip install -e ".[dev]"      # needs torch < 2.16; torch 2.16 removed torch.jit.
 ## Get the data
 
 ```bash
-python -m adr.data.download --root data        # Decagon side effects + CTD (about 350 MB)
-python -m adr.scripts.map_chemicals --root data  # STITCH <-> MeSH, needs PubChem
-python -m adr.scripts.fetch_smiles --root data   # SMILES for the fingerprint features
+python -m adr.data.download --root data             # Decagon side effects + CTD (about 350 MB)
+python -m adr.scripts.map_chemicals --root data    # STITCH <-> MeSH, a local join
+python -m adr.scripts.fetch_structures --root data # molecules, from EBI UniChem
 ```
 
-The two PubChem scripts have to be run from an ordinary network address; see
-`docs/data.md`.
+`fetch_structures` takes about half an hour for 639 drugs and writes a small CSV
+that is worth committing; see `docs/data.md`.
 
 ## Run
 
@@ -41,6 +44,7 @@ python -m adr.cli graph --config configs/base.yaml          # graph sizes only
 python -m adr.cli train --config configs/full_random_features.yaml
 python -m adr.cli train --config configs/cold_start.yaml
 python -m adr.cli train --config configs/base.yaml --set seed=1 --set model.hidden_channels=128
+python -m adr.baselines --config configs/base.yaml
 python -m adr.scripts.leakage_demo --real --config configs/full_random_features.yaml
 pytest
 ```
@@ -62,6 +66,7 @@ src/adr/
   negatives.py       uniform and frequency-matched negative sampling
   features.py        Morgan fingerprints, with an embedding fallback
   models.py          hetero GAT, link predictor, frequency and MF baselines
+  baselines.py       train and score the non-graph baselines on the same split
   metrics.py         AUC, AUPRC, per-drug MRR and Recall@k
   train.py           one configuration, start to finish
   scripts/           id mapping, SMILES fetching, the leakage demonstration
@@ -81,11 +86,11 @@ notebooks/           the original contest notebooks, kept for reference
 
 ## Planned work
 
-1. Connect the drug-disease and drug-gene relations through the id mapping, so
-   the graph is heterogeneous in fact and not only in the model definition.
-2. Molecular features: Morgan fingerprints, then a pretrained SMILES encoder.
-3. Baselines: matrix factorisation, a homogeneous GCN, and the frequency
-   control that every run already reports.
+1. Train the graph model on a GPU: it was still improving when the epoch cap
+   stopped it, and an epoch costs about 1.2 seconds on CPU.
+2. A pretrained SMILES encoder in place of Morgan fingerprints.
+3. A homogeneous GCN baseline, beside the matrix factorisation and frequency
+   controls that `python -m adr.baselines` already reports.
 4. The patient layer: condition the prediction on patient metadata (age, sex,
    comorbidities), evaluated against FAERS report strata rather than asserted.
 5. Ablations over relations, features and negative sampling, then the paper.

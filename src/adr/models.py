@@ -81,9 +81,16 @@ class HeteroGNN(nn.Module):
         heads: int = 1,
         dropout: float = 0.5,
         conv: str = "gat",
+        residual: bool = True,
     ) -> None:
         super().__init__()
         self.dropout = dropout
+        # Without a skip connection a node's own embedding is thrown away at
+        # every layer: these convolutions add no self-loop, so a drug would be
+        # represented purely by its neighbours. For link prediction that costs
+        # most of the signal, and it is why the first version of this model
+        # scored below plain matrix factorisation.
+        self.residual = residual
         self.convs = nn.ModuleList()
         for _ in range(num_layers):
             self.convs.append(
@@ -99,14 +106,26 @@ class HeteroGNN(nn.Module):
     def forward(self, x_dict: dict[str, Tensor], edge_index_dict: dict[EdgeType, Tensor]):
         for i, conv in enumerate(self.convs):
             updated = conv(x_dict, edge_index_dict)
-            # A node type with no incoming edge in this split is left untouched
-            # rather than dropped, which would break the next layer.
-            x_dict = {key: updated.get(key, value) for key, value in x_dict.items()}
+            out: dict[str, Tensor] = {}
+            for key, value in x_dict.items():
+                # A node type with no incoming edge in this split keeps its
+                # current representation rather than being dropped, which would
+                # break the next layer.
+                message = updated.get(key)
+                if message is None:
+                    out[key] = value
+                    continue
+                if self.residual and message.shape == value.shape:
+                    message = message + value
+                out[key] = message
+            # No activation after the last layer: a ReLU there would zero every
+            # negative coordinate before the predictor ever sees it.
             if i < len(self.convs) - 1:
-                x_dict = {
+                out = {
                     key: F.dropout(F.relu(value), p=self.dropout, training=self.training)
-                    for key, value in x_dict.items()
+                    for key, value in out.items()
                 }
+            x_dict = out
         return x_dict
 
 

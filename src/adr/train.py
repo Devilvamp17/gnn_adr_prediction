@@ -144,6 +144,7 @@ def build_model(
         heads=config.model.heads,
         dropout=config.model.dropout,
         conv="gat" if config.model.name == "hetero_gat" else "sage",
+        residual=config.model.residual,
     )
     predictor = LinkPredictor(config.model.hidden_channels)
     return ADRLinkModel(encoder, gnn, predictor).to(device)
