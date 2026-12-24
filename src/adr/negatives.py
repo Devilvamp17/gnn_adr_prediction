@@ -30,6 +30,87 @@ def popularity(edges: np.ndarray, num_nodes: int, axis: int = 1) -> np.ndarray:
     return counts / total
 
 
+def sample_negatives_for_sources(
+    sources: np.ndarray,
+    positive_edges: np.ndarray,
+    num_dst: int,
+    per_source: int = 1,
+    rng: np.random.Generator | None = None,
+    forbidden: np.ndarray | None = None,
+    scheme: str = "frequency_matched",
+) -> np.ndarray:
+    """Draw negatives that keep the source node of each positive.
+
+    Evaluation needs this. A ranked list is read per drug, so a negative is only
+    informative if it competes with that drug's own positives, and per-drug
+    Recall@k and MRR are undefined without same-drug negatives. It also matters
+    for the cold-start split: held-out drugs do not appear in the training
+    edges, so a sampler that draws the drug from the training popularity
+    distribution would give them no negatives at all and silently score the
+    held-out positives against other drugs' pairs.
+
+    Args:
+        sources: the source index of each positive, repeated ``per_source``
+            times in the output.
+        positive_edges: positives whose destination popularity is matched.
+        forbidden: pairs never to return, typically every known positive.
+
+    Returns:
+        ``(2, len(sources) * per_source)`` int64 array.
+    """
+    rng = rng or np.random.default_rng()
+    if scheme == "uniform":
+        dst_p = None
+    elif scheme == "frequency_matched":
+        dst_p = popularity(positive_edges, num_dst, axis=1)
+    else:
+        raise ValueError(f"unknown negative sampling scheme: {scheme!r}")
+
+    blocked = set(_encode(positive_edges, num_dst).tolist())
+    if forbidden is not None and forbidden.size:
+        blocked.update(_encode(forbidden, num_dst).tolist())
+
+    src = np.repeat(np.asarray(sources, dtype=np.int64), per_source)
+    if src.size == 0:
+        return np.zeros((2, 0), dtype=np.int64)
+
+    cdf = None if dst_p is None else np.cumsum(dst_p)
+    dst = _draw_dst(rng, num_dst, cdf, src.size)
+    pending = np.ones(src.size, dtype=bool)
+
+    # Redraw the slots that landed on a known positive or repeated a pair.
+    for _ in range(_MAX_TRIES):
+        codes = src * num_dst + dst
+        taken: set[int] = set()
+        for i in np.flatnonzero(pending).tolist():
+            code = int(codes[i])
+            if code in blocked or code in taken:
+                continue
+            taken.add(code)
+            pending[i] = False
+        if not pending.any():
+            break
+        blocked.update(taken)
+        dst[pending] = _draw_dst(rng, num_dst, cdf, int(pending.sum()))
+    else:
+        # A drug linked to nearly every side effect has no room left; dropping
+        # those slots is better than looping, and the metrics report the counts.
+        pass
+
+    keep = ~pending
+    return np.stack([src[keep], dst[keep]])
+
+
+def _draw_dst(
+    rng: np.random.Generator, num_dst: int, cdf: np.ndarray | None, size: int
+) -> np.ndarray:
+    if cdf is None:
+        return rng.integers(0, num_dst, size=size)
+    # searchsorted on the cumulative distribution is far cheaper than
+    # rng.choice(p=...), which rebuilds the distribution on every call.
+    return np.searchsorted(cdf, rng.random(size), side="right").clip(0, num_dst - 1)
+
+
 def sample_negatives(
     positive_edges: np.ndarray,
     num_src: int,
