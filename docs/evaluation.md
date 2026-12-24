@@ -85,6 +85,15 @@ zeroed every negative coordinate before the predictor saw it. With a skip
 connection and no final activation the model climbs to 0.645, and it was still
 improving when the epoch cap stopped it.
 
+**The disease and gene relations earn nothing yet.** With the same settings and
+only the supervised relation in the message-passing graph
+(`--set model.relations=causes`) the model scores AUC 0.648 / AUPRC 0.127,
+against 0.645 / 0.125 with all four relations: the same number within noise. One
+reason is coverage, since only 159 of 638 drugs have a CTD link at all, so three
+quarters of the graph never sees those relations. Either the coverage has to
+improve or the paper reports this as a negative result, which is worth saying
+plainly: a heterogeneous graph is not automatically worth its complexity.
+
 **It is still behind matrix factorisation**, which is the honest state of the
 project. On this CPU an epoch costs about 1.2 seconds, so 400 epochs is 8
 minutes and longer schedules are impractical here; the next runs belong on a
