@@ -90,7 +90,13 @@ notebooks/           gpu_sweep.ipynb for Kaggle/Colab, and the original contest 
 The graph model was still improving when the epoch cap stopped it, and an epoch
 costs about 1.2 s on CPU against well under 0.1 s on a T4, so the long schedules
 live in [`notebooks/gpu_sweep.ipynb`](notebooks/gpu_sweep.ipynb). It runs on
-Kaggle or Colab unchanged: open it, turn the accelerator on, run all. It clones
+Kaggle or Colab unchanged. One click opens it in either, under your own account:
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Devilvamp17/gnn_adr_prediction/blob/master/notebooks/gpu_sweep.ipynb)
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://www.kaggle.com/kernels/welcome?src=https://github.com/Devilvamp17/gnn_adr_prediction/blob/master/notebooks/gpu_sweep.ipynb)
+
+Then turn the accelerator on (Colab: Runtime, Change runtime type; Kaggle:
+Settings, Accelerator) and run all. It clones
 this branch, fetches the data, runs the long `base`, no-residual and cold-start
 runs plus the baselines, and writes one summary table.
 
