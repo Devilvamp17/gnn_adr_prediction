@@ -1,6 +1,7 @@
 data/*
 !data/drug_mesh_map.csv
 !data/drug_smiles.csv
+!data/drug_structures.csv
 runs/
 .venv/
 __pycache__/

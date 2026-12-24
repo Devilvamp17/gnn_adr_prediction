@@ -34,8 +34,9 @@ python -m adr.scripts.map_chemicals --root data    # STITCH <-> MeSH, a local jo
 python -m adr.scripts.fetch_structures --root data # molecules, from EBI UniChem
 ```
 
-`fetch_structures` takes about half an hour for 639 drugs and writes a small CSV
-that is worth committing; see `docs/data.md`.
+`drug_mesh_map.csv` and `drug_structures.csv` are committed, so neither script
+is needed to reproduce a run; `fetch_structures` takes about half an hour for
+639 drugs. See `docs/data.md`.
 
 ## Run
 
@@ -72,7 +73,7 @@ src/adr/
   scripts/           id mapping, SMILES fetching, the leakage demonstration
 configs/             one YAML per experiment
 tests/               split, negative sampling, metric and end-to-end tests
-notebooks/           the original contest notebooks, kept for reference
+notebooks/           gpu_sweep.ipynb for Kaggle/Colab, and the original contest notebooks
 ```
 
 ## Configurations
@@ -83,6 +84,15 @@ notebooks/           the original contest notebooks, kept for reference
 | `full_random_features.yaml` | the honest version of the published number |
 | `base.yaml` | fingerprint features, frequency-matched negatives |
 | `cold_start.yaml` | held-out drugs removed from every relation |
+
+## GPU runs
+
+The graph model was still improving when the epoch cap stopped it, and an epoch
+costs about 1.2 s on CPU against well under 0.1 s on a T4, so the long schedules
+live in [`notebooks/gpu_sweep.ipynb`](notebooks/gpu_sweep.ipynb). It runs on
+Kaggle or Colab unchanged: open it, turn the accelerator on, run all. It clones
+this branch, fetches the data, runs the long `base`, no-residual and cold-start
+runs plus the baselines, and writes one summary table.
 
 ## Planned work
 
