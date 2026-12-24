@@ -61,6 +61,10 @@ class SplitConfig:
 @dataclass
 class ModelConfig:
     name: str = "hetero_gat"
+    #: Relations kept in the message-passing graph, for the relation ablation.
+    #: Any of "causes", "associates", "interacts"; empty means all of them. The
+    #: supervised relation itself is always available to the predictor.
+    relations: list[str] = field(default_factory=list)
     hidden_channels: int = 64
     num_layers: int = 2
     heads: int = 1

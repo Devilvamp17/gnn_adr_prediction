@@ -7,6 +7,8 @@ instead of being re-typed in every notebook.
 
 from __future__ import annotations
 
+import gzip
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -20,6 +22,7 @@ SIDER_SE_COLUMNS = [
     "side_effect_name",
 ]
 
+#: Fallbacks, used only if a CTD file ever ships without its "# Fields:" line.
 CTD_CHEM_DISEASE_COLUMNS = [
     "chemical_name",
     "chemical_id",
@@ -27,6 +30,7 @@ CTD_CHEM_DISEASE_COLUMNS = [
     "disease_name",
     "disease_id",
     "direct_evidence",
+    "organism_terms",
     "inference_gene_symbol",
     "inference_score",
     "omim_ids",
@@ -46,6 +50,51 @@ CTD_CHEM_GENE_COLUMNS = [
     "interaction_actions",
     "pubmed_ids",
 ]
+
+
+def ctd_field_names(path: Path, fallback: list[str]) -> list[str]:
+    """Read the column names from a CTD file's own ``# Fields:`` comment.
+
+    CTD adds columns between releases without warning: ``OrganismTerms``
+    appeared in the chemical-disease report after the original notebooks were
+    written. Passing a hard-coded list that is one name short does not raise -
+    pandas quietly turns the surplus leading column into an index, so every
+    column shifts and the chemical ids end up holding CAS numbers. Reading the
+    names from the file is the only way to notice.
+    """
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt") as fh:
+        previous = ""
+        for line in fh:
+            if not line.startswith("#"):
+                break
+            text = line.lstrip("#").strip()
+            if previous.lower().startswith("fields") and text:
+                return [_snake(name) for name in text.split(",")]
+            previous = text
+    return list(fallback)
+
+
+def _snake(name: str) -> str:
+    out = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name.strip())
+    return out.replace("-", "_").replace(" ", "_").lower()
+
+
+def _read_ctd(path: Path, fallback: list[str]) -> pd.DataFrame:
+    """Read a CTD report, checking its shape against the expected columns."""
+    declared = ctd_field_names(path, fallback)
+    if len(declared) == len(fallback):
+        names = fallback
+    else:
+        # CTD has added or dropped a column since this code was written. Going
+        # by the file keeps the data aligned, even if the names then differ from
+        # the ones the rest of the module uses.
+        print(
+            f"warning: {path.name} declares {len(declared)} columns, expected "
+            f"{len(fallback)}; using the names from the file: {declared}"
+        )
+        names = declared
+    return pd.read_csv(path, comment="#", header=None, names=names, low_memory=False)
 
 
 def _resolve(root: Path, *names: str) -> Path:
@@ -119,13 +168,7 @@ def load_drug_names(root: Path) -> pd.DataFrame:
 
 def load_ctd_chem_disease(root: Path, direct_evidence_only: bool = False) -> pd.DataFrame:
     path = _resolve(root, "CTD_chemicals_diseases.csv.gz", "CTD_chemicals_diseases.csv")
-    df = pd.read_csv(
-        path,
-        comment="#",
-        header=None,
-        names=CTD_CHEM_DISEASE_COLUMNS,
-        low_memory=False,
-    )
+    df = _read_ctd(path, CTD_CHEM_DISEASE_COLUMNS)
     df = df.dropna(subset=["chemical_id", "disease_id"])
     if direct_evidence_only:
         df = df[df["direct_evidence"].notna()]
@@ -136,13 +179,7 @@ def load_ctd_chem_disease(root: Path, direct_evidence_only: bool = False) -> pd.
 
 def load_ctd_chem_gene(root: Path, human_only: bool = True) -> pd.DataFrame:
     path = _resolve(root, "CTD_chem_gene_ixns.csv.gz", "CTD_chem_gene_ixns.csv")
-    df = pd.read_csv(
-        path,
-        comment="#",
-        header=None,
-        names=CTD_CHEM_GENE_COLUMNS,
-        low_memory=False,
-    )
+    df = _read_ctd(path, CTD_CHEM_GENE_COLUMNS)
     df = df.dropna(subset=["chemical_id", "gene_id"])
     if human_only:
         df = df[df["organism_id"] == 9606]
@@ -152,13 +189,39 @@ def load_ctd_chem_gene(root: Path, human_only: bool = True) -> pd.DataFrame:
     )
 
 
+CTD_CHEMICALS_COLUMNS = [
+    "chemical_name",
+    "chemical_id",
+    "cas_rn",
+    "pubchem_cid",
+    "pubchem_sid",
+    "dtxsid",
+    "inchikey",
+    "definition",
+    "parent_ids",
+    "tree_numbers",
+    "parent_tree_numbers",
+    "mesh_synonyms",
+    "ctd_curated_synonyms",
+]
+
+
 def load_ctd_chemicals(root: Path) -> pd.DataFrame:
-    """CTD chemical vocabulary, used to map MeSH ids to CAS numbers and names."""
+    """CTD chemical vocabulary.
+
+    The vocabulary carries a PubChem CID for most entries, which is the same
+    identifier STITCH encodes, so the MeSH <-> STITCH mapping can be built from
+    these files alone with no web service involved. ``chemical_id`` is returned
+    without the ``MESH:`` prefix, matching the relation files, and
+    ``pubchem_cid`` as a nullable integer rather than the raw ``CID:2244``.
+    """
     path = _resolve(root, "CTD_chemicals.csv.gz", "CTD_chemicals.csv")
-    df = pd.read_csv(path, comment="#", header=None, low_memory=False)
-    df = df.iloc[:, :4]
-    df.columns = ["chemical_name", "chemical_id", "cas_rn", "definition"]
+    df = _read_ctd(path, CTD_CHEMICALS_COLUMNS)
     df["chemical_id"] = df["chemical_id"].astype(str).str.replace("MESH:", "", regex=False)
+    df["pubchem_cid"] = pd.to_numeric(
+        df["pubchem_cid"].astype(str).str.replace("CID:", "", regex=False),
+        errors="coerce",
+    ).astype("Int64")
     return df
 
 

@@ -78,10 +78,34 @@ def build_eval_sets(
     return out
 
 
-def _edge_index_dict(split: EdgeSplit, device: torch.device) -> dict[tuple[str, str, str], Tensor]:
+def keep_relations(
+    message_edges: dict[tuple[str, str, str], np.ndarray], relations: list[str]
+) -> dict[tuple[str, str, str], np.ndarray]:
+    """Drop the relations an ablation does not keep.
+
+    "causes" always stays: without it the supervised relation has no graph at
+    all and the run would measure nothing.
+    """
+    if not relations:
+        return message_edges
+    wanted = set(relations) | {"causes"}
+    reverse = {
+        "causes": "is_caused_by",
+        "associates": "is_associated_with",
+        "interacts": "is_interacted_by",
+    }
+    wanted |= {reverse[name] for name in wanted if name in reverse}
+    return {
+        edge_type: array for edge_type, array in message_edges.items() if edge_type[1] in wanted
+    }
+
+
+def _edge_index_dict(
+    message_edges: dict[tuple[str, str, str], np.ndarray], device: torch.device
+) -> dict[tuple[str, str, str], Tensor]:
     return {
         edge_type: torch.as_tensor(array, dtype=torch.long, device=device)
-        for edge_type, array in split.message_edges.items()
+        for edge_type, array in message_edges.items()
         if array.size > 0
     }
 
@@ -170,9 +194,10 @@ def run(config: Config, graph: GraphBundle | None = None) -> dict[str, object]:
         config.seed,
     )
 
-    edge_types = [edge_type for edge_type, array in split.message_edges.items() if array.size > 0]
+    message_edges = keep_relations(split.message_edges, config.model.relations)
+    edge_types = [edge_type for edge_type, array in message_edges.items() if array.size > 0]
     model = build_model(config, graph, edge_types, device)
-    edge_index_dict = _edge_index_dict(split, device)
+    edge_index_dict = _edge_index_dict(message_edges, device)
 
     optimizer = torch.optim.Adam(
         model.parameters(), lr=config.train.lr, weight_decay=config.train.weight_decay

@@ -21,19 +21,29 @@ from adr.config import FeatureConfig
 from adr.data.loaders import stitch_to_pubchem_cid
 
 SMILES_FILENAME = "drug_smiles.csv"
+STRUCTURES_FILENAME = "drug_structures.csv"
 
 
 def load_smiles(root: Path) -> dict[str, str]:
-    """Read the cached STITCH id -> SMILES table, if it has been built."""
-    path = Path(root) / SMILES_FILENAME
-    if not path.exists():
-        return {}
-    frame = pd.read_csv(path)
-    missing = {"stitch_flat", "smiles"} - set(frame.columns)
-    if missing:
-        raise ValueError(f"{path} is missing columns: {sorted(missing)}")
-    frame = frame.dropna(subset=["smiles"])
-    return dict(zip(frame["stitch_flat"].astype(str), frame["smiles"].astype(str), strict=True))
+    """Read the cached STITCH id -> SMILES table, if it has been built.
+
+    Either file will do: ``drug_structures.csv`` comes from UniChem and also
+    carries the InChI and InChIKey, ``drug_smiles.csv`` from PubChem.
+    """
+    root = Path(root)
+    for name in (STRUCTURES_FILENAME, SMILES_FILENAME):
+        path = root / name
+        if not path.exists():
+            continue
+        frame = pd.read_csv(path)
+        missing = {"stitch_flat", "smiles"} - set(frame.columns)
+        if missing:
+            raise ValueError(f"{path} is missing columns: {sorted(missing)}")
+        frame = frame.dropna(subset=["smiles"])
+        return dict(
+            zip(frame["stitch_flat"].astype(str), frame["smiles"].astype(str), strict=True)
+        )
+    return {}
 
 
 def morgan_fingerprints(
@@ -90,8 +100,9 @@ def build_drug_features(
     smiles_by_id = load_smiles(root)
     if not smiles_by_id:
         raise FileNotFoundError(
-            f"{Path(root) / SMILES_FILENAME} not found. Build it with "
-            "`python -m adr.scripts.fetch_smiles --root data`, or set "
+            f"neither {STRUCTURES_FILENAME} nor {SMILES_FILENAME} found in "
+            f"{Path(root)}. Build one with "
+            "`python -m adr.scripts.fetch_structures --root data`, or set "
             "features.drug: random to reproduce the baseline."
         )
     features, has_structure = morgan_fingerprints(
