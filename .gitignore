@@ -1,0 +1,8 @@
+data/*
+!data/drug_mesh_map.csv
+!data/drug_smiles.csv
+runs/
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
