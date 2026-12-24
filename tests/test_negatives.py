@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from adr.data.graph import CAUSES, DRUG, SIDE_EFFECT
-from adr.negatives import popularity, sample_negatives
+from adr.negatives import popularity, sample_negatives, sample_negatives_for_sources
 from adr.synthetic import synthetic_graph
 
 
@@ -80,3 +80,37 @@ def test_asking_for_too_many_negatives_fails_loudly():
     positives = np.array([[0, 0, 1, 1], [0, 1, 0, 1]], dtype=np.int64)
     with pytest.raises(ValueError):
         sample_negatives(positives, 2, 2, num_samples=1)
+
+
+def test_per_source_negatives_keep_the_source(graph):
+    positives = graph.edges[CAUSES]
+    sources = positives[0][:40]
+    negatives = sample_negatives_for_sources(
+        sources=sources,
+        positive_edges=positives,
+        num_dst=graph.num_nodes(SIDE_EFFECT),
+        per_source=3,
+        rng=np.random.default_rng(0),
+    )
+    assert negatives.shape[1] == len(sources) * 3
+    assert np.array_equal(negatives[0], np.repeat(sources, 3))
+    pos = {tuple(p) for p in positives.T.tolist()}
+    assert not pos & {tuple(p) for p in negatives.T.tolist()}
+
+
+def test_per_source_negatives_reach_drugs_absent_from_the_training_edges(graph):
+    """The cold-start case: a held-out drug has no training edges, so a sampler
+    that draws the drug from the training distribution would never pick it."""
+    positives = graph.edges[CAUSES]
+    held_out_drug = int(positives[0].max())
+    train = positives[:, positives[0] != held_out_drug]
+    negatives = sample_negatives_for_sources(
+        sources=np.array([held_out_drug] * 5),
+        positive_edges=train,
+        num_dst=graph.num_nodes(SIDE_EFFECT),
+        per_source=1,
+        rng=np.random.default_rng(0),
+        forbidden=positives,
+    )
+    assert negatives.shape[1] == 5
+    assert set(negatives[0].tolist()) == {held_out_drug}

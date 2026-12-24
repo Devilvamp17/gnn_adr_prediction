@@ -44,3 +44,23 @@ def test_cold_start_run(tmp_path):
     result = run(config, graph=synthetic_graph(seed=4))
     assert result["split"].startswith("strategy=cold_start_drug")
     assert result["test"]["num_positive"] > 0
+
+
+def test_cold_start_ranking_metrics_are_defined(tmp_path):
+    """Held-out drugs must get their own negatives, or MRR and Recall@k are NaN."""
+    import math
+
+    config = _config(
+        tmp_path,
+        run_name="cold_start_ranking",
+        split={
+            "strategy": "cold_start_drug",
+            "val_fraction": 0.2,
+            "test_fraction": 0.2,
+            "negatives": "frequency_matched",
+            "eval_negatives_per_positive": 5,
+        },
+    )
+    result = run(config, graph=synthetic_graph(seed=5))
+    assert not math.isnan(result["test"]["mrr"])
+    assert not math.isnan(result["test"]["recall@5"])

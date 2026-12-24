@@ -22,7 +22,7 @@ from adr.data.graph import DISEASE, DRUG, GENE, SIDE_EFFECT, GraphBundle, build_
 from adr.features import build_drug_features
 from adr.metrics import Metrics, evaluate
 from adr.models import ADRLinkModel, HeteroGNN, LinkPredictor, NodeEncoder
-from adr.negatives import sample_negatives
+from adr.negatives import sample_negatives, sample_negatives_for_sources
 from adr.splits import EdgeSplit, check_no_leakage, split_edges
 
 
@@ -49,7 +49,6 @@ class EvalSet:
 
 def build_eval_sets(
     split: EdgeSplit,
-    num_drugs: int,
     num_side_effects: int,
     negatives: str,
     negatives_per_positive: int,
@@ -59,14 +58,18 @@ def build_eval_sets(
     all_pos = split.all_pos
     out: dict[str, EvalSet] = {}
     for name, positives in (("val", split.val_pos), ("test", split.test_pos)):
-        count = positives.shape[1] * negatives_per_positive
+        # Negatives keep the drug of the positive they stand against. Scoring a
+        # held-out pair against another drug's pair would measure nothing a
+        # ranked list shows, and under the cold-start split a global sampler
+        # would give the held-out drugs no negatives at all, since they are
+        # absent from the training edges it draws from.
         out[name] = EvalSet(
             pos=positives,
-            neg=sample_negatives(
+            neg=sample_negatives_for_sources(
+                sources=positives[0],
                 positive_edges=split.train_pos,
-                num_src=num_drugs,
                 num_dst=num_side_effects,
-                num_samples=count,
+                per_source=negatives_per_positive,
                 scheme=negatives,
                 rng=rng,
                 forbidden=all_pos,
@@ -161,7 +164,6 @@ def run(config: Config, graph: GraphBundle | None = None) -> dict[str, object]:
     num_side_effects = graph.num_nodes(SIDE_EFFECT)
     eval_sets = build_eval_sets(
         split,
-        num_drugs,
         num_side_effects,
         config.split.negatives,
         config.split.eval_negatives_per_positive,

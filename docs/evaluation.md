@@ -47,23 +47,36 @@ honest description of what the original model was working with.
 ## The honest number
 
 Same model, same random features, all 638 drugs with at least 5 side effects,
-leak-free random edge split, frequency-matched negatives, 1 negative per
-positive, early stopping on validation AUPRC (`configs/full_random_features.yaml`):
+leak-free random edge split, 1 negative per positive, early stopping on
+validation AUPRC (`configs/full_random_features.yaml`).
+
+Two negative-sampling protocols are reported, because the choice moves the
+number more than the model does. *Pooled* negatives are drawn over all
+(drug, side effect) pairs with the popularity distribution matched. *Per drug*
+negatives keep the drug of the positive they stand against, which is the only
+way per-drug ranking metrics mean anything and the only protocol that works
+under the cold-start split, where a held-out drug never appears in the training
+edges a pooled sampler draws from.
 
 | | AUC | AUPRC | MRR | Recall@5 | Recall@10 |
 |---|---|---|---|---|---|
-| Hetero GAT, random features | 0.598 | 0.656 | 0.122 | 0.219 | 0.414 |
-| Frequency-only control | 0.531 | 0.534 | 0.143 | 0.256 | 0.439 |
+| Hetero GAT, random features, pooled negatives | 0.598 | 0.656 | 0.122 | 0.219 | 0.414 |
+| Hetero GAT, random features, per-drug negatives | 0.511 | 0.517 | 0.147 | 0.273 | 0.513 |
+| Frequency-only control, per-drug negatives | 0.533 | 0.533 | 0.163 | 0.313 | 0.535 |
 | Original notebook (leaky, uniform negatives) | 0.991 | 0.986 | - | - | - |
 
-Two things to take from this. The 0.99 was almost entirely leakage and easy
-negatives. And under the honest protocol the graph model is only a little above
-the popularity control on AUC, and *below* it on per-drug ranking, which is the
-metric that matches how a prediction would be read. That is the gap the rest of
-the project has to close: real molecular features, the drug-disease and drug-gene
-relations actually connected, and a patient layer that conditions the
-prediction. It is also the paper's opening argument, since the same three
-mistakes are common in published drug-side-effect link prediction.
+Three things to take from this. The 0.99 was leakage and easy negatives. Under
+the honest protocol the model with the original features sits at chance and
+*below* the popularity control on every metric, so the published result
+contained no drug-specific signal at all. And the training curve does not
+explain this away: with patience raised to 60 epochs the best validation AUPRC
+is identical, so the model has converged, not been cut short.
+
+That is the gap the rest of the project has to close: real molecular features,
+the drug-disease and drug-gene relations actually connected, and a patient layer
+that conditions the prediction. It is also the paper's opening argument, since
+the same three mistakes are common in published drug-side-effect link
+prediction.
 
 ## Reproducing the table
 
